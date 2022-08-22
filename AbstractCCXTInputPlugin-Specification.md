@@ -1,3 +1,4 @@
+The objective of this abstract superclass is to reduce as much as possible the effort to bring up a new data loader plugin in DaLI.
 
 ```
 class _AbstractPaginationDetails:

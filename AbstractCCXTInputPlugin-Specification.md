@@ -82,7 +82,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         # TODO - pull valid fiat from abstract_converter_plugin? 
         # This is sometimes needed to filter out buys from conversions.
 
-        # For Binance.com the unified function for fetch_deposits() only retrieves crypto deposits if given a fiat iso code.
+        # For Binance.com the unified function for fetch_deposits() only retrieves crypto deposits unless given a fiat iso code.
         # We will have to use the implicit API 
         processed_account_results.extend(self._process_deposits(in_transactions, out_transactions, intra_transactions))
 

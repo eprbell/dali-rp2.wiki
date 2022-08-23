@@ -1,23 +1,25 @@
 The objective of this abstract superclass is to reduce as much as possible the effort to bring up a new data loader plugin in DaLI.
 
 ```
-class _AbstractPaginationDetails:
+class AbstractPaginationDetails:
     ...
 
-class DateBasedPaginationDetails(_AbstractPaginationDetails):
+class DateBasedPaginationDetails(AbstractPaginationDetails):
     ...
 
-class IdBasedPaginationDetails(_AbstractPaginationDetails):
+class IdBasedPaginationDetails(AbstractPaginationDetails):
     ...
 
-class PageNumberBasedPaginationDetails(_AbstractPaginationDetails):
+class PageNumberBasedPaginationDetails(AbstractPaginationDetails):
     ...
 
 # Don't know if the default table makes sense...
-_DEFAULT_METHOD_2_PAGINATION_DETAILS: Dict[..., _AbstractPaginationDetails] = {
-    ...
-}
+# eprbell: let's get rid of this and use abstract methods instead (get_process_deposits_pagination_details(), etc.)
+#_DEFAULT_METHOD_2_PAGINATION_DETAILS: Dict[..., AbstractPaginationDetails] = {
+#    ...
+#}
 
+# eprbell: I'd rather have these as abstract methods and force the subclass to redefine them
 # Default names
 _DEFAULT_PLUGIN_NAME: str = "Abstract_CCXT_Plugin"
 _DEFAULT_EXCHANGE_NAME: str = "CCXT_Compatible_Exchange"
@@ -29,7 +31,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         self,
         account_holder: str,
         native_fiat: str,
-        method_2_pagination_details: Dict[..., _AbstractPaginationDetails] = _DEFAULT_METHOD_2_PAGINATION_DETAILS,
+#        method_2_pagination_details: Dict[..., _AbstractPaginationDetails] = _DEFAULT_METHOD_2_PAGINATION_DETAILS,
         exchange_start_time: Optional[datetime],
     ) -> None:
 
@@ -38,7 +40,9 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         self.__cache_key: str = self.cache_key()
         self.__client: Exchange = self.initialize_client()
         # username is specific to Binance, only needed for mining
-        self.__method_2_pagination_details: Dict[..., _AbstractPaginationDetails] = method_2_pagination_details
+
+        # eprbell: let's get rid of this and use abstract methods instead (get_process_deposits_pagination_details(), etc.)
+#        self.__method_2_pagination_details: Dict[..., _AbstractPaginationDetails] = method_2_pagination_details
 
         # We have to know what markets exist so that we can pull orders using the market
         self.__markets: List[str] = []
@@ -58,12 +62,25 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
     def initialize_client(self) -> Exchange:
         raise NotImplementedError("Abstract method")
 
+    # eprbell: yes, have these as abstract methods (raising NotImplementedError) and force the subclass to redefine them. Plugin name is already defined above as name()
     # Force these to be overridden?
-    def plugin_name(self) -> str:
-        return _DEFAULT_PLUGIN_NAME
+#    def plugin_name(self) -> str:
+#        return _DEFAULT_PLUGIN_NAME
 
+    # eprbell: also, abstract method raising NotImplementedError
+    # eprbell: what is the difference between exchange_name and plugin_name?    
     def exchange_name(self) -> str:
-        return _DEFAULT_EXCHANGE_NAME
+#        return _DEFAULT_EXCHANGE_NAME
+        raise NotImplementedError("Abstract method")
+
+    def get_process_deposits_pagination_details(self) -> AbstractPaginationDetails:
+        raise NotImplementedError("Abstract method")
+
+    def get_process_withdrawals_pagination_details(self) -> AbstractPaginationDetails:
+        raise NotImplementedError("Abstract method")
+
+    def get_process_trades_pagination_details(self) -> AbstractPaginationDetails:
+        raise NotImplementedError("Abstract method")
 
     def load(self) -> List[AbstractTransaction]:
         result: List[AbstractTransaction] = []
@@ -82,6 +99,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
 
         # For Binance.com the unified function for fetch_deposits() only retrieves crypto deposits unless given a fiat iso code.
         # We will have to use the implicit API 
+        # eprbell: sounds good: superclass uses unified, subclasses can add implicit
         processed_account_results.extend(self._process_deposits(in_transactions, out_transactions, intra_transactions))
 
         processed_account_results.extend(self._process_withdrawals(out_transactions, intra_transactions))
@@ -89,6 +107,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         processed_account_results.extend(self._process_trades(in_transactions, out_transactions))
 
         # No unified functions for gains, they will have to be resolved with the implicit API
+        # eprbell: ok
         processed_account_results.extend(self._process_implicit_api(in_transactions, out_transactions, intra_transactions)
 
         for processed_result in processed_account_results:
@@ -107,13 +126,19 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
 
         current_start = self.start_time_ms
         # This can actually be replaced with the exchange's current time - exchange.milliseconds ()
+        # eprbell: ok
         # now_time = int(datetime.now().timestamp()) * _MS_IN_SECOND
 
-        pagination_details: AbstractPaginationDetails = self.__method_2_pagination_details(self.client.fetch_deposits)
-        date_based_pagination: bool = isinstance(pagination_details, DateBasedPaginationDetails)
+        # eprbell: let's get rid of this and use abstract methods instead (get_process_deposits_pagination_details(), etc.)
+#        pagination_details: AbstractPaginationDetails = self.__method_2_pagination_details(self.client.fetch_deposits)
+         # eprbell: The runtime check is probably no longer necessary, since 
+#        date_based_pagination: bool = isinstance(pagination_details, DateBasedPaginationDetails)
+        pagination_details: AbstractPaginationDetails = self.get_process_deposit_pagination_details()
 
         # Example of how pagination details would work
-        while len(crypto_deposits) or (date_based_pagination and current_start < self.__client.milliseconds ()):
+#        while len(crypto_deposits) or (date_based_pagination and current_start < self.__client.milliseconds ()):
+        # eprbell: could we do something like this?
+        while pagination_details.evaluate_loop_expression(...)
             crypto_deposits = self.__client.fetch_deposits(params=pagination_details.parameters)
         ...
 

@@ -40,9 +40,8 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         self.__username: Optional[str] = username
         self.__method_2_pagination_details: Dict[..., _AbstractPaginationDetails] = method_2_pagination_details
 
-        # We have to know what markets and algos are on Binance so that we can pull orders using the market
+        # We have to know what markets exist so that we can pull orders using the market
         self.__markets: List[str] = []
-        self.__algos: List[str] = []
 
         # We will have a default start time of July 13th, 2017 since Binance Exchange officially launched on July 14th Beijing Time.
         self.__start_time: datetime = datetime(2017, 7, 13, 0, 0, 0, 0)
@@ -68,37 +67,37 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
     def api_secret(self) -> str:
         return self.api_secret
 
-    # Is this binance-only or generic? I don't think coinbase has it
-    @property
-    def username(self) -> str:
-        return self.username
-
     def load(self) -> List[AbstractTransaction]:
         result: List[AbstractTransaction] = []
         in_transactions: List[InTransaction] = []
         out_transactions: List[OutTransaction] = []
         intra_transactions: List[IntraTransaction] = []
+        processed_account_results: List[_ProcessAccountResult] = []
 
         ccxt_markets: Any = self.client.fetch_markets()
         for market in ccxt_markets:
             self.__logger.debug("Market: %s", json.dumps(market))
             self.markets.append(market[_ID])
 
-        # The algo snippet uses sapiGetMiningPubAlgoList() and seems binance-only, so it would go in the binance subclass
-        # if self.username:
-        #    binance_algos = self.client.sapiGetMiningPubAlgoList()
-        #...
+        # TODO - pull valid fiat from abstract_converter_plugin? 
+        # This is sometimes needed to filter out buys from conversions.
 
-        self._process_deposits(in_transactions, out_transactions, intra_transactions)
+        # For Binance.com the unified function for fetch_deposits() only retrieves crypto deposits if given a fiat iso code.
+        # We will have to use the implicit API 
+        processed_account_results.extend(self._process_deposits(in_transactions, out_transactions, intra_transactions))
+
         self._process_withdrawals(out_transactions, intra_transactions)
 
         self._process_trades(in_transactions, out_transactions)
 
         self._process_gains(in_transactions, out_transactions)
 
-        result.extend(in_transactions)
-        result.extend(out_transactions)
-        result.extend(intra_transactions)
+        self._process_implicit_api(in_transactions, out_transactions, intra_transactions)
+
+        for processed_result in processed_account_results:
+             result.extend(processed_result.in_transactions)
+             result.extend(processed_result.out_transactions)
+             result.extend(processed_result.intra_transactions)
 
         return result
 
@@ -110,15 +109,15 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
     ) -> None:
 
         current_start = self.start_time_ms
-        now_time = int(datetime.now().timestamp()) * _MS_IN_SECOND
+        # This can actually be replaced with the exchange's current time - exchange.milliseconds ()
+        # now_time = int(datetime.now().timestamp()) * _MS_IN_SECOND
 
-        # This fiat payment snippet uses sapiGetFiatPayments() and seems binance-only, so it would go in the binance subclass
-#        fiat_payments = self.client.sapiGetFiatPayments(params=({_TRANSACTION_TYPE: 0, _BEGIN_TIME: self.start_time_ms, _END_TIME: now_time}))
+        pagination_details: AbstractPaginationDetails = self.__method_2_pagination_details(self.client.fetch_deposits)
+        date_based_pagination: bool = isinstance(pagination_details, DateBasedPaginationDetails)
 
         # Example of how pagination details would work
-        while current_start < now_time:
-            # The CCXT function only retrieves fiat deposits if you provide a valid 'legalMoney' code as variable.
-            crypto_deposits = self.client.fetch_deposits(params=self.__method_2_pagination_details(self.client.fetch_deposits).parameters)
+        while len(crypto_deposits) or (date_based_pagination and current_start < self.__client.milliseconds ()):
+            crypto_deposits = self.__client.fetch_deposits(params=pagination_details.parameters)
         ...
 
     def _process_gains(self, in_transactions: List[InTransaction], out_transactions: List[OutTransaction]) -> None:

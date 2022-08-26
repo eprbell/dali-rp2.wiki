@@ -94,8 +94,13 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
     ) -> None:
 
         pagination_details: AbstractPaginationDetails = self.get_process_deposits_pagination_details()
+        # parameters need to be passed separately
         while pagination_details.evaluate_loop_expression(...)
-            crypto_deposits = self.__client.fetch_deposits(params=pagination_details.parameters)
+            crypto_deposits = self.__client.fetch_deposits(
+                symbol=pagination_details.symbol,
+                since=pagination_details.since,
+                limit=pagination_details.limit,
+                params=pagination_details.parameters)
         ...
 
     def _process_gains(self, in_transactions: List[InTransaction], out_transactions: List[OutTransaction]) -> None:

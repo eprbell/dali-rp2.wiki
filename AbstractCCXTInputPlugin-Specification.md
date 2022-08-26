@@ -1,6 +1,11 @@
 The objective of this abstract superclass is to reduce as much as possible the effort to bring up a new data loader plugin in DaLI.
 
 ```
+class _ProcessingResult(NamedTuple):
+    in_transactions: List[InTransaction]
+    out_transactions: List[OutTransaction]
+    intra_transactions: List[IntraTransaction]
+
 class AbstractPaginationDetails:
     ...
 
@@ -20,6 +25,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         account_holder: str,
         native_fiat: str,
         exchange_start_time: Optional[datetime],
+        thread_count: Optional[int] = None,
     ) -> None:
 
         super().__init__(account_holder, native_fiat)
@@ -31,6 +37,8 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
 
         self.__start_time: datetime = exchange_start_time
         self.__start_time_ms: int = int(self.__start_time.timestamp()) * _MS_IN_SECOND
+
+        self.__thread_count = thread_count if thread_count else 1
 
     def plugin_name(self) -> Optional[str]:
         raise NotImplementedError("Abstract method")
@@ -61,7 +69,6 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         in_transactions: List[InTransaction] = []
         out_transactions: List[OutTransaction] = []
         intra_transactions: List[IntraTransaction] = []
-        processed_account_results: List[_ProcessAccountResult] = []
 
         ccxt_markets: Any = self.client.fetch_markets()
         for market in ccxt_markets:
@@ -71,18 +78,10 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         # TODO - pull valid fiat from abstract_converter_plugin? 
         # This is sometimes needed to filter out buys from conversions.
 
-        processed_account_results.extend(self._process_deposits(in_transactions, out_transactions, intra_transactions))
-
-        processed_account_results.extend(self._process_withdrawals(out_transactions, intra_transactions))
-
-        processed_account_results.extend(self._process_trades(in_transactions, out_transactions))
-
-        processed_account_results.extend(self._process_implicit_api(in_transactions, out_transactions, intra_transactions)
-
-        for processed_result in processed_account_results:
-             result.extend(processed_result.in_transactions)
-             result.extend(processed_result.out_transactions)
-             result.extend(processed_result.intra_transactions)
+        self._process_deposits(in_transactions, out_transactions, intra_transactions)
+        self._process_withdrawals(out_transactions, intra_transactions)
+        self._process_trades(in_transactions, out_transactions)
+        self._process_implicit_api(in_transactions, out_transactions, intra_transactions)
 
         return result
 
@@ -93,6 +92,7 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
         intra_transactions: List[IntraTransaction],
     ) -> None:
 
+        processing_result_list: List[Optional[_ProcessAccountResult]]
         pagination_details: AbstractPaginationDetails = self.get_process_deposits_pagination_details()
         # parameters need to be passed separately
         while pagination_details.evaluate_loop_expression(...)
@@ -101,15 +101,28 @@ class AbstractCCXTInputPlugin(AbstractInputPlugin):
                 since=pagination_details.since,
                 limit=pagination_details.limit,
                 params=pagination_details.parameters)
+
+            with ThreadPool(self.__thread_count) as pool:
+                processing_result_list = pool.map(self._process_transfer, crypto_deposits)
+
+            for processing_result in processing_result_list:
+                if processing_result is None:
+                    continue
+                if processing_result.in_transactions:
+                    in_transactions.extend(processing_result.in_transactions)
+                if processing_result.out_transactions:
+                    out_transactions.extend(processing_result.out_transactions)
+                if processing_result.intra_transactions:
+                    intra_transactions.extend(processing_result.intra_transactions)
         ...
 
-    def _process_gains(self, in_transactions: List[InTransaction], out_transactions: List[OutTransaction]) -> None:
+    def _process_gains(self) -> Optional[_ProcessAccountResult]:
         ...
 
-    def _process_trades(self, in_transactions: List[InTransaction], out_transactions: List[OutTransaction]) -> None:
+    def _process_trades(self) -> Optional[_ProcessAccountResult]:
         ...
 
-    def _process_withdrawals(self, out_transactions: List[OutTransaction], intra_transactions: List[IntraTransaction]) -> None:
+    def _process_withdrawals(self) -> Optional[_ProcessAccountResult]:
         ...
 
     def _process_buy(
